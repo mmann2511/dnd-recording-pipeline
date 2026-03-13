@@ -23,6 +23,7 @@ import sys
 import subprocess
 import anthropic
 from datetime import datetime
+import yt_dlp
 
 
 # ─────────────────────────────────────────────
@@ -47,6 +48,7 @@ CAMPAIGN_LOG = os.path.join(BASE_DIR, "campaign_log", "campaign_history.txt")
 HISTORY_SESSIONS_TO_INCLUDE = 5
 
 
+
 # ─────────────────────────────────────────────
 # STEP 1 — TRANSCRIBE AUDIO FILES
 # ─────────────────────────────────────────────
@@ -61,7 +63,7 @@ def transcribe_audio():
     print("STEP 1 — Transcribing audio files")
     print("="*50)
 
-    aac_files = glob.glob(os.path.join(AUDIO_DIR, "*.aac")) # glob.glob() puts all matching files into a list
+    aac_files = glob.glob(os.path.join(AUDIO_DIR, "*.aac")) + glob.glob(os.path.join(AUDIO_DIR, "*.m4a"))# glob.glob() puts all matching files into a list
 
 
     if not aac_files:
@@ -90,6 +92,7 @@ def transcribe_audio():
                 "--model", WHISPER_MODEL,
                 "--output_dir", TRANSCRIPT_DIR,
                 "--output_format", "txt",
+                "--initial_prompt", "Character names: Knock, Moe, Olm, Sam, Torren, Mock.",
             ],
             capture_output = False
         )
@@ -203,11 +206,17 @@ CAMPAIGN HISTORY (previous sessions for context):
 
 ---
 """
+    name_mapping = """
+Player name mappings — always use character names in the recap:
+Chay = Knock, Jeremy = Torren, Quinn = Olm, Mike = Sam, Tommy = Moe.
+Note: Mock is Knock's brother, a separate character from Moe.
+"""
 
 
     prompt = f"""You are the official chronicler for a D&D campaign. You have been provided the full transcript of Session {session_number}, along with summaries of previous sessions for narrative context.
 
 {history_section}
+{name_mapping}
 
 SESSION {session_number} TRANSCRIPT:
 {full_transcript}
@@ -215,6 +224,9 @@ SESSION {session_number} TRANSCRIPT:
 ---
 
 Please generate the following, clearly separated by headers:
+
+## Title
+An engaging title for the session.
 
 ## Full Narrative Recap
 A well-written, chronological narrative summary of this session. Write it like a chapter in a book — engaging, clear, and capturing the key events, decisions, and dramatic moments. Reference relevant past events from the campaign history where appropriate.
@@ -226,14 +238,20 @@ For every NPC encountered or mentioned this session:
 - What was revealed about them
 - Potential future relevance
 
-## Character Highlights
+## Character Highlights 
 For each player character who had meaningful participation:
 - Key actions and decisions
 - Roleplay moments
 - Combat contributions
 - Any character development or progression
 
+## Plot Threads
+- What have been the major tasks/plot points that the party has completed 
+- What are the open threads throughout the campaign
+
 ## Discord Summary
+{session_number}:
+Title
 A brief 3-5 sentence summary suitable for posting in a Discord channel. Should be punchy and readable, capturing the essence of the session without spoilers for absent players.
 
 """
@@ -296,17 +314,54 @@ def save_outputs(recap, session_number, date_str):
     return recap_path
 
 # ─────────────────────────────────────────────
+# YOUTUBE OPTION — accepts YOUTUBE link
+# ─────────────────────────────────────────────
+
+def download_youtube_audio(url):
+
+    print("\n" + "="*50)
+    print("DOWNLOADING AUDIO FROM YOUTUBE")
+    print("="*50)
+
+    ydl_opts = {
+        'format': 'bestaudio/best',
+        'outtmpl': os.path.join(AUDIO_DIR, '%(title)s.%(ext)s'),
+        'postprocessors': [{
+            'key': 'FFmpegExtractAudio',
+            'preferredcodec': 'm4a',
+        }],
+        'keepvideo': False
+    }
+
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.download([url])
+
+# ─────────────────────────────────────────────
 # MAIN — runs all steps in order
 # ─────────────────────────────────────────────
 
 def main():
     # Ask for session number
     session_input = input("\nEnter session number (e.g. 15): ").strip()
+
     try:
         session_number = int(session_input)
     except ValueError:
         print("Invalid session number. Please enter a number like 15.")
         sys.exit(1)
+
+    # Ask how audio is provided    
+    print("\nHow would you like to provide audio?")
+    print("1. Audio files already in audio/ folder")
+    print("2. Download from YouTube")
+
+    audio_choice = input("\nEnter 1 or 2: ").strip()
+
+    if audio_choice == "2":
+        url = input("Enter YouTube URL: ").strip()
+        download_youtube_audio(url)
+
+   
     
     date_str = datetime.now().strftime("%Y-%m-%d")
 
