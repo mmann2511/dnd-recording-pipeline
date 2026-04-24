@@ -36,6 +36,7 @@ BASE_DIR = os.path.join(os.environ["USERPROFILE"], "OneDrive", "Documents", "dnd
 AUDIO_DIR = os.path.join(BASE_DIR, "audio")
 TRANSCRIPT_DIR = os.path.join(BASE_DIR, "transcripts")
 SUMMARY_DIR = os.path.join(BASE_DIR, "summaries")
+SUMMARY_DIR2 = os.path.join(BASE_DIR, "mini_campaign3_summaries")
 
 # Whisper model - medium recommended for fantasy/DND vocabulary
 WHISPER_MODEL = "medium"
@@ -45,6 +46,7 @@ WHISPER_MODEL = "medium"
 MIN_TRANSCRIPT_LENGTH = 100
 
 CAMPAIGN_LOG = os.path.join(BASE_DIR, "campaign_log", "campaign_history.txt")
+CAMPAIGN_LOG2 = os.path.join(BASE_DIR, "mini_campaign3_log", "campaign_history.txt")
 HISTORY_SESSIONS_TO_INCLUDE = 5
 
 
@@ -93,6 +95,7 @@ def transcribe_audio():
                 "--output_dir", TRANSCRIPT_DIR,
                 "--output_format", "txt",
                 "--initial_prompt", "Character names: Knock, Moe, Olm, Sam, Torren, Mock.",
+                "--language", "English",
             ],
             capture_output = False
         )
@@ -154,18 +157,18 @@ def merge_transcripts():
 # STEP 3 — LOAD CAMPAIGN HISTORY
 # ─────────────────────────────────────────────
 
-def load_campaign_history():
+def load_campaign_history(campaign_log):
     """
     Reads the campaign log and returns the most recent N sessions summaries.
     This gives Claude narrative context so recaps referene past events.
     Returns an empty string if no history exists yet (first session).
     """
 
-    if not os.path.exists(CAMPAIGN_LOG):
+    if not os.path.exists(campaign_log):
         print("\nNo campaign history found - this must be the first session!")
         return ""
 
-    with open(CAMPAIGN_LOG, "r", encoding="utf-8") as f:
+    with open(campaign_log, "r", encoding="utf-8") as f:
         campaign_history = f.read().strip()
 
     if not campaign_history:
@@ -204,19 +207,14 @@ def summarize_with_claude(full_transcript, campaign_history, session_number):
 CAMPAIGN HISTORY (previous sessions for context):
 {campaign_history}
 
----
-"""
-    name_mapping = """
-Player name mappings — always use character names in the recap:
-Chay = Knock, Jeremy = Torren, Quinn = Olm, Mike = Sam, Tommy = Moe.
-Note: Mock is Knock's brother, a separate character from Moe.
+---    
 """
 
 
     prompt = f"""You are the official chronicler for a D&D campaign. You have been provided the full transcript of Session {session_number}, along with summaries of previous sessions for narrative context.
 
 {history_section}
-{name_mapping}
+
 
 SESSION {session_number} TRANSCRIPT:
 {full_transcript}
@@ -273,7 +271,7 @@ A brief 3-5 sentence summary suitable for posting in a Discord channel. Should b
 # STEP 5 — SAVE OUTPUTS
 # ─────────────────────────────────────────────
 
-def save_outputs(recap, session_number, date_str):
+def save_outputs(recap, session_number, date_str, summary_dir, campaign_log):
     """
     Saves the full recap to the summaries folder.
     Appends a condensed entry to the campaign log for future sessions.
@@ -285,7 +283,7 @@ def save_outputs(recap, session_number, date_str):
     # Save full recap
     recap_filename = f"session_{session_number:02d}_{date_str}.md"
 
-    recap_path = os.path.join(SUMMARY_DIR, recap_filename)
+    recap_path = os.path.join(summary_dir, recap_filename)
 
     with open(recap_path, "w", encoding="utf-8") as f:
         f.write(recap)
@@ -307,7 +305,7 @@ def save_outputs(recap, session_number, date_str):
     else:
         log_entry += recap[:1500] # fallback: first 1500 chars    
 
-    with open(CAMPAIGN_LOG, "a", encoding="utf-8") as f:
+    with open(campaign_log, "a", encoding="utf-8") as f:
         f.write(log_entry)
 
     print(f"  Campaign log updated: campaign_log/campaign_history.txt")
@@ -341,6 +339,20 @@ def download_youtube_audio(url):
 # ─────────────────────────────────────────────
 
 def main():
+    # Ask for which campaign
+    campaign_input = input("Which Campaign?\n"
+                           + "1. Lee's\n"
+                           + "2. El Paso Group\n"
+                           + "Select 1 or 2: "
+                           )
+    
+    if campaign_input == "1":
+        active_log = CAMPAIGN_LOG
+        active_summary_dir = SUMMARY_DIR
+    else:
+        active_log = CAMPAIGN_LOG2
+        active_summary_dir = SUMMARY_DIR2
+
     # Ask for session number
     session_input = input("\nEnter session number (e.g. 15): ").strip()
 
@@ -371,9 +383,9 @@ def main():
     # Run all steps
     transcribe_audio()
     transcript = merge_transcripts()
-    campaign_history = load_campaign_history()
+    campaign_history = load_campaign_history(active_log)
     recap = summarize_with_claude(transcript, campaign_history, session_number)
-    recap_path = save_outputs(recap, session_number, date_str)
+    recap_path = save_outputs(recap, session_number, date_str, active_summary_dir, active_log)
 
     # Done
     print("\n" + "="*50)
